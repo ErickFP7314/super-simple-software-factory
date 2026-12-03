@@ -42,7 +42,7 @@ agents:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `coding_agent` | `pi` \| `claude_code` | Which interface runs the agent. **v1 implements `pi` only**; `claude_code` is specced and stubbed in `agent_cc.py`, landing in v2. |
+| `coding_agent` | `pi` \| `claude_code` | Which interface runs the agent. `pi` (default) or `claude_code`, which runs `claude -p` on your own Claude login (see `agent_cc.py` and `adw_sssf_config/sssf.claude.config.yaml`). With `claude_code`, `model` is `sonnet`/`opus`/`haiku` or a `claude-*` id, no provider prefix. `tools` are mapped (`read`→Read, `bash`→Bash, `find`/`ls`→Glob, `subagent_*`→Task) and `harness_engineering` is ignored. |
 | `model` | string | Model id. For Pi, any id registered in `~/.pi/agent/models.json`. Default `gemini-3.6-flash`. |
 | `thinking` | enum | Reasoning effort — see below. Default `medium`. |
 | `color` | hex string | Lane color for every agent that does not set its own. Default empty — the visualizer falls back to its own palette. |

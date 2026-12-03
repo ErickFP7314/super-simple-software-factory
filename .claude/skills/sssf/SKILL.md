@@ -2,11 +2,12 @@
 name: sssf
 description: Super Simple Software Factory — deploy and operate repeatable agents+code workflows (ADWs) in any codebase. Use when the user says /sssf install, wants to create/run/update an ADW, manage the agent roster in sssf.config.yaml, or observe running agent workflows. Keywords - sssf, software factory, ADW, AI developer workflow, agent pipeline, install factory.
 argument-hint: "[install | create adw | run adw | update config | ...]"
+disable-model-invocation: true
 ---
 
 # Super Simple Software Factory (SSSF)
 
-Reusable combination of **agents plus code**: deterministic Python ADW scripts own sequencing, retries, and acceptance; coding agents (Pi in v1) work inside bounded phases; typed JSON envelopes carry context between them; everything streams into SQLite for the polled visualizer. Agent proposes, code disposes.
+Reusable combination of **agents plus code**: deterministic Python ADW scripts own sequencing, retries, and acceptance; coding agents (Pi, or Claude Code via `claude -p`) work inside bounded phases; typed JSON envelopes carry context between them; everything streams into SQLite for the polled visualizer. Agent proposes, code disposes.
 
 ## Startup
 
@@ -71,6 +72,11 @@ Deep specs, when needed: [references/config.md](references/config.md) · [refere
 9. **`tools:` is a capability list, `writes:` is the boundary** — `bash` runs anything (including `git checkout`) and `write` reaches any path, so a tool list can never make "this agent changes nothing" true. `writes:` per agent and `protected_files` in defaults are enforced in `adw_modules/permissions.py` after every agent call: unauthorized changes are rolled back and the phase dies. The session runtime under `data_dir` is always writable — a read-only agent is read-only with respect to the REPO, never mute.
 10. **Every ADW ends in `run.finish()`** — phases passing is not the same as the run being accepted. A test phase that ran a red suite succeeded at its job. Pass `accepted=` so the exit code, the session status, and the banner are decided together and cannot disagree.
 
-## v1 scope
+## Coding agents
 
-Pi coding agent only (`coding_agent: pi`), default model `gemini-3.6-flash` via openrouter, thinking `medium`. `claude_code` is schema-valid but stubbed until v2. The visualizer app ships in a later pass — observe via sqlite queries until then.
+Two interfaces, chosen per roster file with `--config`:
+
+- `adws/adw_sssf_config/sssf.config.yaml` — `coding_agent: pi`, default model `gemini-3.6-flash` via openrouter, thinking `medium`.
+- `adws/adw_sssf_config/sssf.claude.config.yaml` — `coding_agent: claude_code`: every agent runs `claude -p` on the engineer's own Claude login (subscription or API key). Models are `sonnet`/`opus`/`haiku`, no provider prefix.
+
+This skill is **manual-only** (`disable-model-invocation: true`): it runs when the engineer types `/sssf`, never because a request merely sounds like it. Never swap rosters on your own (see `run_adw.md`).

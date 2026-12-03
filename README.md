@@ -84,6 +84,16 @@ Re-running `install.py` is safe. It skips every file that already exists and rep
 
 Green on the smoke test means the whole path works: config validated, session minted, Pi ran, envelope parsed, events landed in `adws/adw_data/sssf.db`. Fix it there before composing anything larger, because every multi-agent chain rides this exact path.
 
+### Run it on Claude Code (your own `claude` login)
+
+Besides pi, an agent can run on `claude -p`. The skill ships a second roster, `adws/adw_sssf_config/sssf.claude.config.yaml`, where every agent has `coding_agent: claude_code` and a Claude model (`opus` for planner and reviewer, `sonnet` for the builder, `haiku` for scout and documenter). It uses whatever login your `claude` CLI already has, so no OpenRouter key is needed.
+
+```bash
+uv run adws/adw_simple_sdlc.py "add a /health endpoint" --config adws/adw_sssf_config/sssf.claude.config.yaml
+```
+
+Notes: models are `sonnet`, `opus`, `haiku` or a `claude-*` id with no provider prefix. Agents get exactly the tools their `tools:` list names. The pi `subagents.ts` extension is not loaded; `subagent_*` map to Claude's Task tool. Cost in the trace is list-price arithmetic, not your bill. Your personal hooks and plugins also run inside these headless sessions, so set `SSSF_CC_SETTING_SOURCES=project,local` in `.env` if you want agent runs without them. Sessions resume across `--adw-id` runs like they do with pi.
+
 ### Which API keys you actually need
 
 That depends on your roster, not on this repo. Every `model:` in `sssf.config.yaml` is written `provider/model-id`, and the provider half decides the key. Which key pi reads for a given provider comes from `~/.pi/agent/models.json`.
@@ -148,7 +158,7 @@ There is no DSL here. No framework to learn. It is Python, YAML, agents, and a s
 
 ```yaml
 defaults:
-  coding_agent: pi                 # v1 runs pi only, claude_code is schema-valid and stubbed
+  coding_agent: pi                 # pi or claude_code (claude -p)
   model: google/gemini-3.6-flash   # provider/model-id, a bare id can match several providers
   thinking: medium                 # off | minimal | low | medium | high | xhigh | max
   protected_files:                 # no agent may edit the machinery that grades it
@@ -362,7 +372,7 @@ Honest edges, because knowing them is cheaper than discovering them.
 | An agent edits something it should not | Detected and rolled back after the call, and the phase fails | Expected. Widen that agent's `writes` if the change was legitimate |
 | Commit phase has nothing to commit | `commit_all` raises if the cwd is not a git repo or nothing changed | `git init` with one commit first. A no-op build fails the phase rather than committing nothing |
 | `install.py --force` | Overwrites **all** stamped files, config and prompts included | Commit before you force |
-| `coding_agent: claude_code` | Schema-valid, but `agent_cc.py` raises | v1 is Pi only |
+| `coding_agent: claude_code` | Needs `claude` on PATH and a Claude-style `model:` (`sonnet`, `opus`, `haiku`). A pi model id is rejected at validation | Use `sssf.claude.config.yaml`, or set `model:` on every agent |
 
 Also missing on purpose, so you know what to add: this runs on your current branch. For real work you want a branch per run, a sandbox around the agent, and a merge step at the end.
 
