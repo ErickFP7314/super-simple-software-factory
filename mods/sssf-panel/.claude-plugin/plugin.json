@@ -1,6 +1,6 @@
 {
   "name": "sssf-panel",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Panel de observabilidad de SSSF dentro de Claude Code: runs, fases, contexto por agente y eventos, con botones clicables.",
   "types": "./types/index.d.ts"
 }
