@@ -44,7 +44,7 @@ test('the panel shows runs, a waiting decision, and answers it with a button', a
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('process.run', fakeDb(writes))
-  on('clock.every', () => ({ value: { cancel() {} } }))
+  on('clock.every', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('ui.copy', () => ({ value: undefined }))
@@ -70,7 +70,7 @@ test('a decision id with an injection is never written', async ($, on) => {
   on('command.register', () => ({ value: { command: 'sssf-panel' } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
-  on('clock.every', () => ({ value: { cancel() {} } }))
+  on('clock.every', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.status', () => ({ value: undefined }))
   on('process.run', (_, e) => {
@@ -93,3 +93,29 @@ test('a decision id with an injection is never written', async ($, on) => {
   expect(writes.length).toBe(0)
   await ui.unmount()
 })
+
+for (const [installed, words] of [[true, /todavía no corrió ningún ADW/], [false, /No hay fábrica en este directorio/]] as const) {
+  test(`with no database, the panel says why (factory installed: ${installed})`, async ($, on) => {
+    on('command.register', () => ({ value: { command: 'sssf-panel' } }))
+    on('ui.open', () => ({ value: { isPlaced: true } }))
+    on('session.start', (_, e) => ({ cwd: e.cwd }))
+    on('clock.every', () => ({ value: undefined }))
+    on('ui.toast', () => ({ value: undefined }))
+    on('ui.status', () => ({ value: undefined }))
+    on('process.run', (_, e) => {
+      if (e.argv[0] === 'test') return { value: { exitCode: installed ? 0 : 1, stdout: '', stderr: '' } }
+      return { value: { exitCode: 1, stdout: '', stderr: 'Error: unable to open database "adws/adw_data/sssf.db"' } }
+    })
+    await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+    await $.command.run({ command: 'sssf-panel' })
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    // the first refresh runs unawaited after the command: give it a few ticks
+    let found
+    for (let i = 0; i < 50 && !found; i++) {
+      found = await ui.find({ type: 'Text', text: words })
+      if (!found) await new Promise(r => setTimeout(r, 10))
+    }
+    expect(found).toBeTruthy()
+    await ui.unmount()
+  })
+}

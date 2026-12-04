@@ -100,7 +100,12 @@ async function refresh($: Dollar) {
       waiting ? `SSSF ⏸ ${waiting} decisión(es) esperando` : live ? `SSSF ▶ ${live} en curso` : `SSSF · ${todo} por revisar`,
     )
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err)
+    let msg = err instanceof Error ? err.message : String(err)
+    if (msg.includes('unable to open') || msg.includes('no such')) {
+      // No database yet: tell an installed factory with no runs apart from no factory at all.
+      const cfg = await $.process.run(['test', '-d', 'adws/adw_sssf_config'], { timeoutMs: 3000 })
+      msg = cfg.exitCode === 0 ? 'NO_RUNS_YET' : 'NO_FACTORY'
+    }
     await update($, data, d => ({ ...d, error: msg }))
   }
 }
@@ -208,13 +213,20 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         <Text bold>SSSF · fábrica</Text>
-        {d.error && (
+        {d.error === 'NO_RUNS_YET' && (
+          <Box flexDirection="column">
+            <Text color="yellow">La fábrica está instalada, pero todavía no corrió ningún ADW.</Text>
+            <Text dimColor>adws/adw_data/sssf.db se crea con el primer run. Por ejemplo:</Text>
+            <Text>uv run adws/adw_scout.py "Lista los directorios de primer nivel. No cambies nada." --config adws/adw_sssf_config/sssf.claude.config.yaml</Text>
+            <Text dimColor>El panel lo detecta solo en 2,5 s.</Text>
+          </Box>
+        )}
+        {d.error === 'NO_FACTORY' && (
           <Text color="red">
-            {d.error.includes('unable to open') || d.error.includes('no such')
-              ? 'No hay adws/adw_data/sssf.db aquí. Abre Claude en la raíz de un repo con la fábrica instalada.'
-              : d.error}
+            No hay fábrica en este directorio (falta adws/). Abre Claude en la raíz del repo o ejecuta /sssf-install.
           </Text>
         )}
+        {d.error && d.error !== 'NO_RUNS_YET' && d.error !== 'NO_FACTORY' && <Text color="red">{d.error}</Text>}
         {!d.error && d.runs.length === 0 && <Text dimColor>Sin runs todavía.</Text>}
 
         {d.decisions.length > 0 && (
