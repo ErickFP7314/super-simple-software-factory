@@ -16,7 +16,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 ui-sans-serif,
 button,select,input,textarea{font:inherit;color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:5px 9px}
 button{cursor:pointer}button:hover{border-color:var(--acc)}button.pri{background:var(--acc);color:var(--bg);border-color:var(--acc);font-weight:600}
 button.bad{border-color:var(--bad);color:var(--bad)}button:disabled{opacity:.4;cursor:default}
-textarea{width:100%;resize:vertical}code,pre,.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+textarea{width:100%;resize:vertical}#right select{width:100%;max-width:100%}code,pre,.mono{font-family:ui-monospace,Menlo,monospace;font-size:12px}
 pre{margin:0;white-space:pre-wrap;word-break:break-word;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px;max-height:340px;overflow:auto}
 #top{display:flex;align-items:center;gap:6px;padding:0 12px;border-bottom:1px solid var(--line);background:var(--panel)}
 #top .brand{font-weight:700;margin-right:10px}#top nav{display:flex;gap:2px;flex:1}
@@ -89,16 +89,17 @@ const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(
 
 // ── prefs: themes, navbar, hotkeys ──────────────────────────────────────
 const THEMES = ['tsf', 'midnight', 'light', 'terminal', 'amber'];
-const NAV0 = [['fabrica', 'Fábrica'], ['atencion', 'Atención'], ['agentes', 'Agentes · Core 4'], ['cron', 'Cron'], ['changelog', 'Changelog'], ['ajustes', 'Ajustes']];
-const KEYS0 = { f: 'fabrica', a: 'atencion', g: 'agentes', r: 'cron', l: 'changelog', s: 'ajustes', n: 'launcher', t: 'theme' };
-let theme = ls('theme', 'tsf'), nav = ls('nav', NAV0.map(([id, label]) => ({ id, label, on: true }))), keys = ls('keys', KEYS0);
+const NAV0 = [['fabrica', 'Fábrica'], ['atencion', 'Atención'], ['decisiones', 'Decisiones'], ['catalogo', 'Catálogo'], ['meta', 'Metafábrica'], ['agentes', 'Agentes · Core 4'], ['cron', 'Cron'], ['changelog', 'Changelog'], ['ajustes', 'Ajustes']];
+const KEYS0 = { f: 'fabrica', a: 'atencion', d: 'decisiones', c: 'catalogo', m: 'meta', g: 'agentes', r: 'cron', l: 'changelog', s: 'ajustes', n: 'launcher', t: 'theme' };
+let theme = ls('theme', 'tsf'), nav = ls('nav', NAV0.map(([id, label]) => ({ id, label, on: true }))), keys = { ...KEYS0, ...ls('keys', {}) };
 for (const [id, label] of NAV0) if (!nav.some(n => n.id === id)) nav.push({ id, label, on: true });
 const setTheme = t => { theme = t; document.documentElement.dataset.theme = t; save('theme', t); };
 setTheme(theme);
 
 // ── state ───────────────────────────────────────────────────────────────
 const S = { ov: null, view: 'fabrica', runId: null, tab: 'fases', phase: null, ev: [], evCursor: 0, evFor: null,
-            sess: null, adws: [], configs: [], config: ls('config', ''), roster: null, crons: [], git: [], files: null, open: null, log: null };
+            sess: null, adws: [], configs: [], config: ls('config', ''), roster: null, crons: [], git: [], files: null, open: null, log: null,
+            dec: null, catalog: null, meta: null, chlog: [], metaDiff: null };
 const sig = {};
 const changed = (k, v) => { const s = JSON.stringify(v); if (sig[k] === s) return false; sig[k] = s; return true; };
 
@@ -128,7 +129,9 @@ function drawTop() {
   $('#top').replaceChildren(
     h('span', { class: 'brand' }, '⚙ SSSF'),
     h('nav', {}, nav.filter(n => n.on).map(n => h('a', { class: S.view === n.id ? 'on' : '', onclick: () => go(n.id) },
-      n.label, n.id === 'atencion' && ov && ov.attention.length ? ` (${ov.attention.length})` : ''))),
+      n.label, n.id === 'atencion' && ov && ov.attention.length ? ` (${ov.attention.length})` : '',
+      n.id === 'decisiones' && ov && ov.pending_decisions ? ` (${ov.pending_decisions})` : ''))),
+    ov && ov.pending_decisions ? h('button', { class: 'pri', onclick: () => go('decisiones') }, `⏸ ${ov.pending_decisions} esperando tu decisión`) : null,
     h('span', { class: 'dim' }, ov ? `${ov.running} en curso · ${kfmt(ov.tokens)} tok · $${ov.cost} (lista)` : ''),
     h('span', { class: 'dot ' + (live ? 'live' : ''), title: live ? 'hay agentes trabajando' : 'inactivo' }),
     h('button', { onclick: () => help(), title: 'atajos' }, '?'));
@@ -296,8 +299,80 @@ function vCron() {
       h('div', { style: 'margin-top:6px' }, h('button', { class: 'pri', onclick: guard(async () => { S.crons = await api('/api/crons', { op: 'add', name: f.name.value || 'cron', every_min: +f.every.value, adw: f.adw.value, config: f.cfg.value, prompt: f.prompt.value }); toast('creado (desactivado)'); drawCenter(true); }) }, 'crear')))];
 }
 
+
+function vDecisiones() {
+  const d = S.dec; if (!d) return h('div', { class: 'dim' }, 'cargando…');
+  const card = x => {
+    const note = h('input', { placeholder: 'nota opcional (queda en el changelog)', style: 'width:100%' });
+    const answer = a => guard(async () => { await api('/api/decide', { id: x.id, answer: a, note: note.value }); toast(a === 'approved' ? 'aprobado' : 'rechazado'); refresh(); });
+    return h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('b', {}, x.question), h('span', { class: 'mono dim' }, x.id)),
+      h('pre', {}, x.context || '(sin contexto)'), h('div', { style: 'height:6px' }), note,
+      h('div', { class: 'row', style: 'margin-top:6px' }, h('button', { class: 'pri', onclick: answer('approved') }, 'Aprobar'), h('button', { class: 'bad', onclick: answer('rejected') }, 'Rechazar'),
+        h('button', { onclick: () => go('run/' + x.adw_id) }, 'ver el run')));
+  };
+  return [h('h3', {}, 'Decisiones · tú, cerca del bucle'),
+    h('div', { class: 'dim' }, 'Una cadena se detiene aquí y espera. Si nadie responde, la decisión expira y la cadena se detiene: el silencio nunca cuenta como un sí. También puedes responder con `uv run adws/decide.py approve <id>`.'), h('div', { style: 'height:10px' }),
+    d.pending.length ? d.pending.map(card) : h('div', { class: 'card' }, 'Nada esperando. Las cadenas con aprobación (crud, rag, hotfix, owner) aparecerán aquí.'),
+    h('h2', {}, 'Respondidas recientemente'),
+    d.recent.length ? d.recent.map(x => h('div', { class: 'card row sp' }, h('span', {}, chip(x.status, x.status === 'approved' ? 'ok' : 'bad'), ' ', x.question, x.note ? h('span', { class: 'dim' }, ' · ' + x.note) : null), h('span', { class: 'dim' }, `${x.answered_by || ''} ${hm(x.answered_at)}`))) : h('div', { class: 'dim' }, 'sin historial')];
+}
+
+function useFactory(adw, example) {
+  go('fabrica');
+  setTimeout(() => { const a = $('#l-adw'); if (a) a.value = adw; const p = $('#l-prompt'); if (p) { p.value = example || ''; p.focus(); } toast('lanzador preparado: revisa el prompt y pulsa Lanzar'); }, 80);
+}
+function vCatalogo() {
+  const c = S.catalog; if (!c) return h('div', { class: 'dim' }, 'cargando…');
+  const copy = t => guard(async () => { await navigator.clipboard.writeText(t); toast('comando copiado'); });
+  const card = (x, kind) => h('div', { class: 'card' },
+    h('div', { class: 'row sp' }, h('b', {}, x.title), chip(x.installed ? 'instalada' : 'no instalada', x.installed ? 'ok' : 'warn')),
+    h('div', {}, x.description), x.chain ? h('div', { class: 'dim' }, 'Cadena: ' + x.chain) : null,
+    x.gates ? h('ul', {}, x.gates.map(g => h('li', {}, g))) : null, x.needs ? h('div', { class: 'dim' }, x.needs) : null, x.how ? h('pre', {}, x.how) : null,
+    h('div', { class: 'row', style: 'margin-top:6px' },
+      x.adw && x.installed ? h('button', { class: 'pri', onclick: () => useFactory(x.adw, x.prompt_example) }, 'Usar en el lanzador') : null,
+      !x.installed && kind === 'special' ? h('button', { onclick: copy(c.cli.install) }, 'Copiar comando de instalación') : null,
+      !x.installed && kind === 'feature' ? h('button', { onclick: copy(c.cli.upgrade) }, 'Copiar comando de actualización') : null),
+    x.prompt_example ? h('details', {}, h('summary', {}, 'prompt de ejemplo'), h('pre', {}, x.prompt_example)) : null);
+  return [h('h3', {}, 'Catálogo de funciones'), h('div', { class: 'dim' }, 'Lo que esta fábrica puede hacer además de los 12 workflows base.'),
+    h('h2', {}, 'Fábricas especializadas'), c.specials.map(x => card(x, 'special')),
+    h('h2', {}, 'Funciones de la fábrica'), c.features.map(x => card(x, 'feature')),
+    h('h2', {}, 'Instalar o actualizar en este repo'),
+    h('div', { class: 'dim' }, 'Instala solo lo que falta y nunca sobrescribe lo que ya existe:'),
+    h('pre', {}, `${c.cli.install}\n${c.cli.upgrade}`)];
+}
+
+function vMeta() {
+  const m = S.meta; if (!m) return h('div', { class: 'dim' }, 'cargando…');
+  const picked = new Set(); const reason = h('input', { placeholder: 'motivo del backport (obligatorio, queda en el registro)', style: 'width:100%' });
+  const showDiff = p => guard(async () => { S.metaDiff = await api('/api/meta/diff?path=' + encodeURIComponent(p)); drawCenter(true); });
+  const doBackport = guard(async () => {
+    if (!picked.size) throw new Error('marca al menos un archivo');
+    if (!reason.value.trim()) throw new Error('escribe el motivo');
+    if (!confirm(`Copiar ${picked.size} archivo(s) de ESTA fábrica a la plantilla del skill?\nLas fábricas nuevas nacerán con ellos.`)) return;
+    const r = await api('/api/meta/backport', { paths: [...picked], reason: reason.value }); toast(r.map(x => x.result).join('; ')); S.meta = await api('/api/meta'); S.metaDiff = null; drawCenter(true);
+  });
+  const upgrade = guard(async () => { if (!confirm('Añadir los archivos y agentes que faltan? No sobrescribe nada.')) return; const r = await api('/api/meta/upgrade', {}); toast(`añadidos ${r.added_files.length} archivo(s) y ${r.added_agents.length} agente(s)`); S.meta = await api('/api/meta'); drawCenter(true); });
+  return [h('h3', {}, 'Metafábrica · la fábrica que construye fábricas'),
+    h('div', { class: 'dim' }, 'Tres estados: plantilla (en el skill), fábrica vacía y fábrica en marcha. Lo que mejoras en esta fábrica puede volver a la plantilla (backport), y toda fábrica nueva nace con ello.'),
+    h('h2', {}, 'Plantillas'), h('table', {}, h('tbody', {}, m.templates.map(t => h('tr', {}, h('td', {}, h('b', {}, t.title || t.name)), h('td', {}, t.description), h('td', {}, chip(t.changes + ' backport(s)')))))),
+    h('h2', {}, 'Esta fábrica · diferencias con su plantilla'),
+    h('div', { class: 'row' }, h('span', { class: 'dim' }, 'especializaciones: ' + (m.overlays.join(', ') || 'ninguna (base)')), h('button', { onclick: upgrade }, 'Añadir lo que falta')),
+    m.drift.length ? m.drift.map(r => h('div', { class: 'card row sp' }, h('label', { class: 'row' }, r.state === 'differs' ? h('input', { type: 'checkbox', onchange: e => e.target.checked ? picked.add(r.path) : picked.delete(r.path) }) : null, h('span', { class: 'mono' }, r.path)),
+      h('span', { class: 'row' }, chip(r.state === 'differs' ? 'difiere' : 'falta', r.state === 'differs' ? 'warn' : 'bad'), r.state === 'differs' ? h('button', { onclick: showDiff(r.path) }, 'ver diff') : null))) : h('div', { class: 'card' }, 'Idéntica a su plantilla.'),
+    S.metaDiff ? h('pre', {}, S.metaDiff.diff || '(sin diferencias)') : null,
+    m.drift.some(r => r.state === 'differs') ? h('div', { class: 'card' }, reason, h('div', { style: 'margin-top:6px' }, h('button', { class: 'pri', onclick: doBackport }, 'Backport de lo marcado a la plantilla'))) : null,
+    h('h2', {}, 'Fábricas registradas'),
+    m.factories.length ? m.factories.map(f => h('div', { class: 'card row sp' }, h('span', {}, h('b', {}, f.name), ' ', h('span', { class: 'dim mono' }, f.path)), chip(f.exists ? (f.template.join(',') || 'base') : 'no existe', f.exists ? '' : 'bad'))) : h('div', { class: 'dim' }, 'Aún no hay fábricas creadas con la metafábrica.'),
+    h('h2', {}, 'Crear una fábrica nueva'), h('pre', {}, m.spin_cmd),
+    h('h2', {}, 'Registro de backports (solo se añade, nunca se edita)'),
+    m.log.length ? m.log.map(e => h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('span', { class: 'mono' }, e.path), h('span', { class: 'dim' }, e.ts)), h('div', { class: 'dim' }, `${e.template} · desde ${e.from_factory}: ${e.reason}`))) : h('div', { class: 'dim' }, 'sin backports')];
+}
+
 function vChangelog() {
-  return [h('h3', {}, 'Changelog'), h('div', { class: 'dim' }, 'Historial append-only del repo: cada cadena con commit deja aquí su rastro. Decisión + diff = auditoría.'), h('div', { style: 'height:8px' }),
+  return [h('h3', {}, 'Changelog'), h('div', { class: 'dim' }, 'Historial append-only: cada cambio con quién lo aprobó y por qué. Decisión + diff = auditoría.'), h('div', { style: 'height:8px' }),
+    h('h2', {}, 'Cambios de la fábrica (aprobados)'),
+    S.chlog.length ? S.chlog.map(e => h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('span', {}, chip(e.kind), ' ', e.summary), h('span', { class: 'dim' }, new Date(e.ts).toLocaleString())), h('div', { class: 'dim' }, `${e.files.join(', ') || '(sin archivos)'}${e.approved_by ? ' · aprobó ' + e.approved_by : ''}${e.reason ? ' · ' + e.reason : ''}`), e.adw_id ? h('button', { onclick: () => go('run/' + e.adw_id) }, 'ver run ' + e.adw_id.slice(0, 8)) : null)) : h('div', { class: 'dim' }, 'Todavía no hay cambios registrados por cadenas con aprobación.'),
+    h('h2', {}, 'Commits del repo'),
     S.git.length ? S.git.map(c => h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('span', {}, h('code', {}, c.hash), ' ', c.subject), h('span', { class: 'dim' }, new Date(c.date).toLocaleString())), h('div', { class: 'dim' }, c.author + (c.stat ? ' · ' + c.stat : '')))) : h('div', { class: 'dim' }, 'Sin commits (o no es un repo git).')];
 }
 
@@ -326,10 +401,10 @@ addEventListener('keydown', e => {
 });
 
 // ── draw / poll ─────────────────────────────────────────────────────────
-const VIEWS = { fabrica: vFabrica, atencion: vAtencion, run: vRun, agentes: vAgentes, cron: vCron, changelog: vChangelog, ajustes: vAjustes };
+const VIEWS = { fabrica: vFabrica, atencion: vAtencion, decisiones: vDecisiones, catalogo: vCatalogo, meta: vMeta, run: vRun, agentes: vAgentes, cron: vCron, changelog: vChangelog, ajustes: vAjustes };
 function drawCenter(force) {
   const key = [S.view, S.runId, S.tab, S.phase, S.open && 1];
-  const data = [S.ov, S.sess, S.ev.length, S.roster, S.crons, S.git, S.files, S.open, S.config, S.adws.length];
+  const data = [S.ov, S.sess, S.ev.length, S.roster, S.crons, S.git, S.files, S.open, S.config, S.adws.length, S.dec, S.catalog, S.meta, S.chlog, S.metaDiff];
   if (!force && !changed('center', [key, data])) return;
   sig.center = JSON.stringify([key, data]);
   const m = $('#center'), top = m.scrollTop;
@@ -348,6 +423,10 @@ async function refresh() {
       if (more.length) { S.ev = S.ev.concat(more); S.evCursor = more[more.length - 1].rid; }
     }
     if (S.view === 'cron') S.crons = await api('/api/crons');
+    if (S.view === 'decisiones') S.dec = await api('/api/decisions');
+    if (S.view === 'catalogo' && !S.catalog) S.catalog = await api('/api/catalog');
+    if (S.view === 'meta' && (!S.meta || S.tick % 6 === 0)) S.meta = await api('/api/meta');
+    if (S.view === 'changelog') S.chlog = await api('/api/changelog');
     if (S.view === 'changelog' && S.tick % 10 === 0) S.git = await api('/api/git');
   } catch (e) { $('#top .dim') && ($('#top .dim').textContent = 'sin conexión: ' + e.message); return; }
   S.tick++;

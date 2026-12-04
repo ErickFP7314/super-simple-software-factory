@@ -1,0 +1,16 @@
+{
+  "name": "rag",
+  "title": "Fábrica RAG",
+  "version": "0.1.0",
+  "adw": "adw_rag",
+  "description": "Documentos entran; sale un pipeline de recuperación con su conjunto de evaluación, aceptado solo si alcanza el hit@k exigido.",
+  "chain": "request, build, eval (código), fix (bucle acotado), aprobación humana, commit",
+  "gates": [
+    "El constructor debe entregar el comando de consulta y el archivo de evaluación",
+    "Mínimo 5 preguntas de evaluación, cada una con su fuente esperada",
+    "Código pregunta todo y mide hit@k; se exige un mínimo (por defecto 0.7 con k=3)",
+    "Nada se commitea sin aprobación humana"
+  ],
+  "prompt_example": "Index the markdown files under docs/ so a user can ask how to set up the project.\nWhere: docs/\nDone means: hit@3 >= 0.7 on an eval set of at least 8 questions.\nOut of scope: a chat UI.",
+  "needs": "El comando de consulta lo ejecuta código sin shell. Opciones: --min-hit y --k."
+}

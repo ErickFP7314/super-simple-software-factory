@@ -1,0 +1,16 @@
+{
+  "name": "hotfix",
+  "title": "Fábrica de hotfix",
+  "version": "0.1.0",
+  "adw": "adw_hotfix",
+  "description": "Un reporte de bug entra; sale un arreglo mínimo demostrado por un test que falla antes y pasa después.",
+  "chain": "request, repro, red_check, fix, green_check, review, aprobación humana, commit",
+  "gates": [
+    "El test de reproducción debe FALLAR antes del arreglo (si pasa, no reproduce nada y el run se detiene)",
+    "El arreglo no puede editar el test de reproducción (se compara byte a byte)",
+    "El mismo comando debe PASAR después del arreglo",
+    "Un revisor dictamina y un humano aprueba antes del commit"
+  ],
+  "prompt_example": "Logging in with an empty password returns 500; it should return 400 with a message.\nWhere: app/routes/auth.py\nDone means: a test fails first, then passes.\nOut of scope: changing the login flow.",
+  "needs": "El comando de test lo declara el agente y lo ejecuta código sin shell, con 300 s de límite."
+}

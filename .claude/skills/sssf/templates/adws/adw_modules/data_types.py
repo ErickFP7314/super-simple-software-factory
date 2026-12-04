@@ -128,6 +128,29 @@ class DocumentOutput(EnvelopeBase):
     commit_message: str = ""
 
 
+# ── Specialized-factory envelopes (owner, hotfix, rag) ───────────────────────
+
+class OwnerOutput(EnvelopeBase):
+    """The factory owner's proposal: prose for the human, a patch for code to apply."""
+
+    proposal_path: str = ""         # <context_handoff_dir>/proposal.md — what and why
+    patch_path: str = ""            # <context_handoff_dir>/proposal.patch — unified diff
+    target_files: list[str] = Field(default_factory=list)   # repo paths the patch touches
+
+
+class ReproOutput(BuildOutput):
+    """A reproduction test, and the exact command that runs it."""
+
+    test_command: str = ""          # argv-style command; code runs it, no shell
+
+
+class RagOutput(BuildOutput):
+    """A retrieval pipeline plus the means to measure it."""
+
+    query_command: str = ""         # `<command> "<question>"` prints a JSON list of source ids
+    eval_path: str = ""             # JSON: {"queries": [{"q": "...", "expected_source": "..."}]}
+
+
 # ── Deterministic quality blocks ─────────────────────────────────────────────
 
 QualityArea = Literal["frontend", "backend"]

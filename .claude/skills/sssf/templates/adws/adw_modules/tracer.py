@@ -87,6 +87,19 @@ CREATE TABLE IF NOT EXISTS agent_sessions (
   created_at    TEXT, last_used_at TEXT,
   PRIMARY KEY (adw_id, agent)
 );
+CREATE TABLE IF NOT EXISTS decisions (   -- a human gate: the run waits for an answer
+  id            TEXT PRIMARY KEY,        -- <adw_id>-d<n>
+  adw_id        TEXT REFERENCES sessions,
+  phase_id      TEXT,
+  question      TEXT,
+  context       TEXT,
+  options_json  TEXT,                    -- ["approve","reject"]
+  status        TEXT DEFAULT 'pending',  -- pending | approved | rejected | expired
+  answer        TEXT,
+  note          TEXT,
+  answered_by   TEXT,                    -- 'cli' | 'ui' | 'panel' | 'timeout'
+  created_at    TEXT, answered_at TEXT
+);
 """
 
 # Columns added after a schema shipped. CREATE TABLE IF NOT EXISTS never

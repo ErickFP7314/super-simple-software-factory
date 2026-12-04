@@ -37,6 +37,18 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 HERE = Path(__file__).resolve().parent
+SKILL = HERE.parent.parent            # .claude/skills/sssf
+
+
+def _load_metafactory():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("metafactory", SKILL / "scripts" / "metafactory.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+MF = _load_metafactory()
 THINKING = {"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{0,80}$")
 ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,80}$")
@@ -215,7 +227,9 @@ class Factory:
             if key:
                 counts.setdefault(key, []).append(s["adw_id"])
         repeated = [{"request": k, "times": len(v)} for k, v in counts.items() if len(v) >= 3]
-        return {"installed": self.installed(), "project": str(self.root),
+        pending = self.q("select count(*) n from decisions where status='pending'")
+        return {"pending_decisions": pending[0]["n"] if pending else 0,
+                "installed": self.installed(), "project": str(self.root),
                 "db": self.db.exists(), "sessions": sessions, "attention": attention,
                 "repeated": repeated,
                 "running": sum(1 for s in sessions if s["alive"]),
@@ -312,6 +326,83 @@ class Factory:
             elif line.strip() and cur:
                 cur["stat"] = line.strip()
         return rows
+
+    # ── decisions: the human-near-the-loop inbox ─────────────────────────
+    def decisions(self) -> dict:
+        cols = "id, adw_id, question, context, status, note, answered_by, created_at, answered_at"
+        return {"pending": self.q(f"select {cols} from decisions where status='pending' order by created_at"),
+                "recent": self.q(f"select {cols} from decisions where status!='pending' "
+                                 "order by answered_at desc limit 15")}
+
+    def decide(self, decision_id: str, answer: str, note: str) -> dict:
+        _id(decision_id)
+        if answer not in ("approved", "rejected"):
+            raise ValueError("answer must be approved or rejected")
+        con = sqlite3.connect(self.db, timeout=5)
+        try:
+            cur = con.execute(
+                "update decisions set status=?, answer=?, note=?, answered_by='ui', answered_at=? "
+                "where id=? and status='pending'",
+                (answer, answer, note[:500], time.strftime("%Y-%m-%dT%H:%M:%S"), decision_id))
+            con.commit()
+        finally:
+            con.close()
+        if cur.rowcount != 1:
+            raise ValueError("that decision is not pending (already answered, or unknown id)")
+        return {"id": decision_id, "status": answer}
+
+    # ── catalog of specialized factories and factory features ────────────
+    def catalog(self) -> dict:
+        def has(adw: str) -> bool:
+            return (self.adws / f"{adw}.py").is_file()
+        specials = []
+        for name, meta in MF.overlays().items():
+            specials.append({**meta, "installed": has(meta.get("adw", ""))})
+        features = [
+            {"name": "decisions", "title": "Humano cerca del bucle",
+             "description": "Una cadena puede detenerse y preguntarte antes de un paso crítico. Respondes desde la vista Decisiones, el panel de Claude Code o la terminal.",
+             "installed": (self.adws / "decide.py").is_file(),
+             "how": "uv run adws/decide.py list | approve <id> | reject <id>"},
+            {"name": "owner", "title": "Agente dueño de la fábrica",
+             "description": "Lee cómo fueron los últimos runs (fallos, gates, rechazos) y propone cambios pequeños a los prompts como un parche. No cambia nada: tú apruebas y el código aplica.",
+             "installed": has("adw_owner_review"), "adw": "adw_owner_review",
+             "prompt_example": "the builder keeps forgetting to add tests"},
+        ]
+        return {"specials": specials, "features": features, "skill": str(SKILL),
+                "cli": {"install": f'uv run "{SKILL}/scripts/install.py" --with crud,rag,hotfix',
+                        "upgrade": f'uv run "{SKILL}/scripts/metafactory.py" upgrade .',
+                        "spin": f'uv run "{SKILL}/scripts/metafactory.py" spin crud,rag,hotfix ~/mi-fabrica'}}
+
+    def changelog(self) -> list[dict]:
+        p = self.data / "changelog" / "CHANGELOG.jsonl"
+        rows = []
+        if p.exists():
+            for line in p.read_text().splitlines():
+                try:
+                    rows.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        return rows[-100:][::-1]
+
+    # ── metafactory ──────────────────────────────────────────────────────
+    def meta(self) -> dict:
+        reg = MF.load_registry()["factories"]
+        return {"templates": MF.list_templates(), "overlays": MF.factory_overlays(self.root),
+                "drift": MF.drift(self.root) if self.installed() else [],
+                "factories": [{**f, "exists": Path(f["path"]).is_dir()} for f in reg],
+                "log": MF.read_log(30), "skill": str(SKILL),
+                "spin_cmd": f'uv run "{SKILL}/scripts/metafactory.py" spin crud,rag,hotfix ~/mi-fabrica'}
+
+    def meta_diff(self, rel: str) -> dict:
+        return {"path": rel, "diff": MF.diff_text(self.root, rel)}
+
+    def meta_backport(self, paths: list[str], reason: str) -> list[dict]:
+        if not reason.strip():
+            raise ValueError("a backport needs a reason: it is written to the template changelog")
+        return MF.backport(self.root, [str(p) for p in paths], reason.strip()[:300], True)
+
+    def meta_upgrade(self) -> dict:
+        return MF.upgrade(self.root)
 
     # ── launching / stopping ─────────────────────────────────────────────
     def launch(self, adw: str, prompt: str, config: str, adw_id: str | None, source: str) -> dict:
@@ -513,6 +604,11 @@ class Handler(BaseHTTPRequestHandler):
                 "/api/crons": f.crons,
                 "/api/git": f.git_log,
                 "/api/runlog": lambda: f.runlog(a.get("name", "")),
+                "/api/decisions": f.decisions,
+                "/api/catalog": f.catalog,
+                "/api/changelog": f.changelog,
+                "/api/meta": f.meta,
+                "/api/meta/diff": lambda: f.meta_diff(a.get("path", "")),
             }
             if url.path in ("/", "/index.html"):
                 return self._send(200, (HERE / "index.html").read_bytes(), "text/html")
@@ -541,6 +637,12 @@ class Handler(BaseHTTPRequestHandler):
                                                body.get("key", ""), str(body.get("value", ""))))
             if path == "/api/crons":
                 return self._json(f.cron_edit(body))
+            if path == "/api/decide":
+                return self._json(f.decide(body.get("id", ""), body.get("answer", ""), str(body.get("note", ""))))
+            if path == "/api/meta/backport":
+                return self._json(f.meta_backport(body.get("paths", []), str(body.get("reason", ""))))
+            if path == "/api/meta/upgrade":
+                return self._json(f.meta_upgrade())
             self._json({"error": "not found"}, 404)
         except (ValueError, KeyError, OSError, sqlite3.Error, json.JSONDecodeError) as exc:
             self._json({"error": str(exc)}, 400)
@@ -550,10 +652,13 @@ INDEX = {
     "note": "Every UI control is one of these calls (agent-access parity). POST needs header X-SSSF-UI: 1.",
     "GET": ["/api/overview", "/api/session?id=", "/api/events?id=&after=", "/api/event?rowid=",
             "/api/files?id=", "/api/file?id=&path=", "/api/adws", "/api/configs",
-            "/api/roster?config=", "/api/crons", "/api/git", "/api/runlog?name="],
+            "/api/roster?config=", "/api/crons", "/api/git", "/api/runlog?name=",
+            "/api/decisions", "/api/catalog", "/api/changelog", "/api/meta", "/api/meta/diff?path="],
     "POST": {"/api/run": "{adw, prompt, config?, adw_id?}", "/api/stop": "{adw_id}",
              "/api/review": "{adw_id, archived}", "/api/roster": "{config, agent|__defaults__, key: model|thinking, value}",
-             "/api/crons": "{op: add|toggle|delete, ...}"},
+             "/api/crons": "{op: add|toggle|delete, ...}",
+             "/api/decide": "{id, answer: approved|rejected, note?}",
+             "/api/meta/backport": "{paths: [...], reason}", "/api/meta/upgrade": "{}"},
 }
 
 

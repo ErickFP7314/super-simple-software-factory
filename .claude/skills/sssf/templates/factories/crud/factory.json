@@ -1,0 +1,16 @@
+{
+  "name": "crud",
+  "title": "Fábrica CRUD",
+  "version": "0.1.0",
+  "adw": "adw_crud",
+  "description": "Entidades y campos entran; sale un corte vertical completo (modelo, rutas, migración, tests) con las cinco operaciones.",
+  "chain": "request, plan, build, test (bucle), aprobación humana, commit",
+  "gates": [
+    "El plan debe traer crud_manifest.json con todas las entidades y las cinco operaciones",
+    "Cada entidad declara un archivo de tests",
+    "Después de construir, todos los archivos del manifiesto existen",
+    "Nada se commitea sin aprobación humana"
+  ],
+  "prompt_example": "Tasks have a title (required text), a done flag (default false) and a due date (optional).\nWhere: the existing API under app/.\nDone means: all five operations work and each has a test.\nOut of scope: auth and pagination.",
+  "needs": "Conectar los comandos reales en adw_modules/quality.py; si no, los tests 'pasan' sin ejecutarse."
+}

@@ -1,0 +1,11 @@
+{
+  "name": "sssf-fork",
+  "owner": { "name": "SSSF fork" },
+  "plugins": [
+    {
+      "name": "sssf-panel",
+      "source": "./mods/sssf-panel",
+      "description": "Panel de observabilidad de SSSF dentro de Claude Code, con botones clicables."
+    }
+  ]
+}

@@ -142,3 +142,21 @@ agents:
       - bash
       - write
       - edit
+
+  - name: owner
+    model: opus
+    thinking: high
+    color: "#34d399"
+    purpose: Own this factory's agents; propose small, evidence-based prompt edits as a patch. Never change anything itself.
+    prompt_engineering:
+      system: adws/adw_data/prompt_engineering/owner/system.md
+      user: adws/adw_data/prompt_engineering/owner/user.md
+    writes: []                     # read-only: proposals land in the session's context_handoff/,
+                                   # and CODE applies an approved patch after a human says yes
+    tools:
+      - read
+      - grep
+      - find
+      - ls
+      - bash
+      - write

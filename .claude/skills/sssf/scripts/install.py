@@ -11,6 +11,11 @@ Stamps: adws/ (modules + starter ADWs), adws/adw_data/prompt_engineering/
 (4 starter agents), adws/adw_sssf_config/sssf.config.yaml, .env.sample,
 .gitignore entries.
 Existing files are skipped unless --force.
+
+    --with crud,rag,hotfix   also stamp those specialized factories (see templates/factories/)
+
+Already installed an older version? `metafactory.py upgrade` adds what is
+missing (new ADWs, the owner agent) without overwriting anything.
 """
 
 import argparse
@@ -61,6 +66,8 @@ def ensure_gitignore(root: Path, stamped: list) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--force", action="store_true", help="overwrite existing files")
+    parser.add_argument("--with", dest="overlays", default="",
+                        help="also stamp specialized factories, comma separated: crud,rag,hotfix")
     args = parser.parse_args()
 
     root = Path.cwd()
@@ -83,6 +90,17 @@ def main() -> int:
     # them. Skipped like any other file if the repo already has a justfile.
     stamp(TEMPLATES / "justfile", root / "justfile", args.force, stamped, skipped)
     ensure_gitignore(root, stamped)
+
+    names = [n for n in args.overlays.split(",") if n]
+    if names:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import metafactory
+        metafactory.stamp_files(root, names, args.force, stamped, skipped)
+        meta = root / "adws" / "adw_data" / "factory.json"
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        if not meta.exists() or args.force:
+            import json
+            meta.write_text(json.dumps({"overlays": names}, indent=2))
 
     print(f"sssf installed into {root}")
     print(f"  stamped: {len(stamped)} file(s)")
